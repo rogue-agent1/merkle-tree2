@@ -1,9 +1,11 @@
 # merkle-tree2
 
-Zero-dependency Python implementation.
+Merkle tree for data integrity verification.
+
+Zero dependencies. Python 3.8+.
 
 ## Usage
 
 ```bash
-python3 merkle_tree2.py
+python3 merkle_tree2.py --help
 ```

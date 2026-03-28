@@ -1,55 +1,44 @@
 #!/usr/bin/env python3
-"""Merkle Tree with verification and diff — zero-dep."""
-import hashlib
-
-class MerkleNode:
-    def __init__(self, hash_val, left=None, right=None, data=None):
-        self.hash=hash_val; self.left=left; self.right=right; self.data=data
-
-def hash_fn(data): return hashlib.sha256(data.encode() if isinstance(data,str) else data).hexdigest()[:16]
-
-def build_merkle(items):
-    if not items: return None
-    nodes=[MerkleNode(hash_fn(str(item)),data=item) for item in items]
-    while len(nodes)>1:
-        if len(nodes)%2: nodes.append(nodes[-1])
-        parents=[]
-        for i in range(0,len(nodes),2):
-            h=hash_fn(nodes[i].hash+nodes[i+1].hash)
-            parents.append(MerkleNode(h,nodes[i],nodes[i+1]))
-        nodes=parents
-    return nodes[0]
-
-def get_proof(root, index, total):
-    """Get inclusion proof for item at index."""
-    proof=[]; level_size=total
-    node=root
-    while node and node.left:
-        level_size=(level_size+1)//2
-        mid=level_size//2 if level_size>1 else 1
-        if index<mid:
-            proof.append(("R",node.right.hash if node.right else "")); node=node.left
-        else:
-            proof.append(("L",node.left.hash if node.left else "")); node=node.right; index-=mid
-    return proof
-
-def verify_proof(item_hash, proof, root_hash):
-    h=item_hash
-    for side,sibling in reversed(proof):
-        if side=="L": h=hash_fn(sibling+h)
-        else: h=hash_fn(h+sibling)
-    return h==root_hash
-
+"""merkle_tree2 - Merkle tree implementation."""
+import sys, hashlib
+class MerkleTree:
+    def __init__(self, data):
+        self.leaves=[self._hash(d) for d in data]
+        self.tree=self._build(self.leaves)
+    def _hash(self, data):
+        if isinstance(data,str): data=data.encode()
+        return hashlib.sha256(data).hexdigest()
+    def _build(self, nodes):
+        if len(nodes)==0: return [""]
+        layers=[nodes]
+        while len(layers[-1])>1:
+            level=layers[-1]
+            if len(level)%2: level=level+[level[-1]]
+            parent=[self._hash(level[i]+level[i+1]) for i in range(0,len(level),2)]
+            layers.append(parent)
+        return layers
+    @property
+    def root(self): return self.tree[-1][0] if self.tree[-1] else ""
+    def proof(self, index):
+        proof=[]; idx=index
+        for layer in self.tree[:-1]:
+            if idx%2==0: sibling=layer[idx+1] if idx+1<len(layer) else layer[idx]
+            else: sibling=layer[idx-1]
+            proof.append(("right" if idx%2==0 else "left", sibling))
+            idx//=2
+        return proof
+    def verify(self, data, index, proof):
+        h=self._hash(data)
+        for side, sibling in proof:
+            if side=="right": h=self._hash(h+sibling)
+            else: h=self._hash(sibling+h)
+        return h==self.root
 if __name__=="__main__":
-    items=["tx1","tx2","tx3","tx4","tx5","tx6","tx7","tx8"]
-    tree=build_merkle(items)
-    print(f"Root hash: {tree.hash}")
-    # Verify item
-    proof=get_proof(tree,2,len(items))
-    item_hash=hash_fn("tx3")
-    valid=verify_proof(item_hash,proof,tree.hash)
-    print(f"Proof for 'tx3': {[(s,h[:8]) for s,h in proof]}")
-    print(f"Valid: {valid}")
-    # Tampered
-    valid2=verify_proof(hash_fn("fake"),proof,tree.hash)
-    print(f"Tampered valid: {valid2}")
+    data=["tx1","tx2","tx3","tx4","tx5","tx6","tx7","tx8"]
+    tree=MerkleTree(data)
+    print(f"Root: {tree.root[:16]}...")
+    print(f"Leaves: {len(tree.leaves)}, Layers: {len(tree.tree)}")
+    idx=3; proof=tree.proof(idx)
+    valid=tree.verify(data[idx], idx, proof)
+    print(f"Proof for '{data[idx]}': valid={valid}")
+    print(f"Tampered: valid={tree.verify('fake', idx, proof)}")
