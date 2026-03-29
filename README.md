@@ -1,6 +1,6 @@
 # merkle-tree2
 
-Merkle tree for data integrity verification.
+Merkle tree with proof verification.
 
 Zero dependencies. Python 3.8+.
 
