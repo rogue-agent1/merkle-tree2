@@ -1,11 +1,13 @@
-# merkle-tree2
+# Merkle Tree
 
-Merkle tree with proof verification.
-
-Zero dependencies. Python 3.8+.
+Merkle Tree — zero-dependency, single-file Python CLI.
 
 ## Usage
 
 ```bash
 python3 merkle_tree2.py --help
 ```
+
+## License
+
+MIT

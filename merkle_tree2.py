@@ -1,57 +1,75 @@
 #!/usr/bin/env python3
-"""merkle_tree2 - Merkle tree with inclusion proofs."""
-import argparse, hashlib, json
+"""Merkle tree for data integrity verification."""
+import sys, hashlib, math
 
-def hash_leaf(data): return hashlib.sha256(b'\x00' + data.encode()).hexdigest()
-def hash_node(left, right): return hashlib.sha256(b'\x01' + bytes.fromhex(left) + bytes.fromhex(right)).hexdigest()
+class MerkleNode:
+    def __init__(self, hash_val, left=None, right=None, data=None):
+        self.hash = hash_val; self.left = left; self.right = right; self.data = data
+
+def hash_data(data):
+    return hashlib.sha256(data.encode() if isinstance(data, str) else data).hexdigest()
 
 class MerkleTree:
-    def __init__(self, leaves):
-        self.leaves = [hash_leaf(l) for l in leaves]
-        self.layers = [self.leaves[:]]
+    def __init__(self, data_blocks):
+        self.blocks = data_blocks; self.leaves = []; self.root = None
         self._build()
+
     def _build(self):
-        layer = self.leaves[:]
-        while len(layer) > 1:
-            next_layer = []
-            for i in range(0, len(layer), 2):
-                left = layer[i]
-                right = layer[i+1] if i+1 < len(layer) else layer[i]
-                next_layer.append(hash_node(left, right))
-            self.layers.append(next_layer)
-            layer = next_layer
-        self.root = layer[0] if layer else None
-    def proof(self, index):
-        proof = []
-        for layer in self.layers[:-1]:
-            sibling = index ^ 1
-            if sibling < len(layer):
-                proof.append(("right" if index % 2 == 0 else "left", layer[sibling]))
-            index //= 2
+        self.leaves = [MerkleNode(hash_data(d), data=d) for d in self.blocks]
+        if not self.leaves: self.root = MerkleNode(hash_data("")); return
+        level = self.leaves[:]
+        while len(level) > 1:
+            if len(level) % 2: level.append(level[-1])  # duplicate last
+            next_level = []
+            for i in range(0, len(level), 2):
+                combined = hash_data(level[i].hash + level[i+1].hash)
+                next_level.append(MerkleNode(combined, level[i], level[i+1]))
+            level = next_level
+        self.root = level[0]
+
+    def get_proof(self, index):
+        proof = []; level = self.leaves[:]
+        idx = index
+        while len(level) > 1:
+            if len(level) % 2: level.append(level[-1])
+            sibling = idx ^ 1; side = "right" if idx % 2 == 0 else "left"
+            if sibling < len(level): proof.append((side, level[sibling].hash))
+            next_level = []
+            for i in range(0, len(level), 2):
+                combined = hash_data(level[i].hash + level[i+1].hash)
+                next_level.append(MerkleNode(combined, level[i], level[i+1]))
+            level = next_level; idx //= 2
         return proof
+
     @staticmethod
-    def verify(leaf_data, proof, root):
-        h = hash_leaf(leaf_data)
-        for direction, sibling in proof:
-            if direction == "right": h = hash_node(h, sibling)
-            else: h = hash_node(sibling, h)
-        return h == root
+    def verify_proof(data, proof, root_hash):
+        current = hash_data(data)
+        for side, sibling_hash in proof:
+            if side == "right": current = hash_data(current + sibling_hash)
+            else: current = hash_data(sibling_hash + current)
+        return current == root_hash
+
+    def display(self, node=None, level=0):
+        node = node or self.root
+        if node is None: return
+        prefix = "  " * level
+        label = f" [{node.data}]" if node.data else ""
+        print(f"{prefix}{node.hash[:16]}...{label}")
+        if node.left: self.display(node.left, level + 1)
+        if node.right and node.right != node.left: self.display(node.right, level + 1)
 
 def main():
-    p = argparse.ArgumentParser(description="Merkle tree")
-    p.add_argument("leaves", nargs="+")
-    p.add_argument("--verify", type=int, help="Verify leaf at index")
-    args = p.parse_args()
-    tree = MerkleTree(args.leaves)
-    print(f"Root: {tree.root}")
-    print(f"Leaves: {len(tree.leaves)}, Layers: {len(tree.layers)}")
-    if args.verify is not None:
-        idx = args.verify
-        proof = tree.proof(idx)
-        valid = MerkleTree.verify(args.leaves[idx], proof, tree.root)
-        print(f"\nProof for leaf {idx} ('{args.leaves[idx]}'):")
-        for d, h in proof: print(f"  {d}: {h[:20]}...")
-        print(f"Valid: {valid}")
+    blocks = [f"block_{i}" for i in range(8)]
+    print("=== Merkle Tree ===")
+    tree = MerkleTree(blocks)
+    print(f"Root: {tree.root.hash[:32]}...")
+    tree.display()
+    print(f"\nProof for block_3:")
+    proof = tree.get_proof(3)
+    for side, h in proof: print(f"  {side}: {h[:16]}...")
+    valid = MerkleTree.verify_proof("block_3", proof, tree.root.hash)
+    print(f"Valid: {valid}")
+    tampered = MerkleTree.verify_proof("block_3_tampered", proof, tree.root.hash)
+    print(f"Tampered: {tampered}")
 
-if __name__ == "__main__":
-    main()
+if __name__ == "__main__": main()
